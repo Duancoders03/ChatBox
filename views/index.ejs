@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RAG PDF Chatbot | Powered by Gemini 3.5 Flash</title>
+  
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            },
+            gemini: {
+              purple: '#a855f7',
+              pink: '#ec4899',
+              blue: '#38bdf8'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- PDF.js CDN for client-side PDF page image rendering -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Custom Style -->
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans selection:bg-indigo-500 selection:text-white">
+
+  <!-- Top Navbar -->
+  <header class="border-b border-slate-800/80 bg-slate-900/60 backdrop-blur-md sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <i class="fa-solid fa-brain text-white text-lg"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="font-bold text-lg text-white tracking-wide">RAG PDF Chatbot</h1>
+            <span class="text-xs px-3.5 py-0.5 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/20 font-medium">Gemini 3.5 Flash</span>
+          </div>
+          <p class="text-xs text-slate-400">Node.js + LangChain + PDF Vector Search</p>
+        </div>
+      </div>
+
+      <!-- Right Header Actions -->
+      <div class="flex items-center gap-4">
+        <div id="apiStatusBadge" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/60 border border-slate-700/50 text-xs text-slate-300">
+          <span id="apiStatusDot" class="w-2 h-2 rounded-full <%= hasApiKey ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400' %>"></span>
+          <span id="apiStatusText"><%= hasApiKey ? 'Đang kiểm tra kết nối API...' : 'Chưa cấu hình GEMINI_API_KEY' %></span>
+        </div>
+        <a href="https://aistudio.google.com/" target="_blank" class="text-xs text-slate-400 hover:text-indigo-400 transition flex items-center gap-1">
+          <i class="fa-solid fa-key"></i> Get API Key
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-5rem)]">
+    
+    <!-- LEFT SIDEBAR: Document Manager & Upload (4 Cols) -->
+    <aside class="lg:col-span-4 flex flex-col gap-5 h-full">
+      
+      <!-- Upload Card -->
+      <div class="glass-panel rounded-2xl p-5 shadow-xl flex flex-col gap-4 border border-slate-800">
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold text-sm text-slate-200 flex items-center gap-2">
+            <i class="fa-solid fa-file-pdf text-rose-500 text-base"></i>
+            Tải Lên Tài Liệu PDF
+          </h2>
+          <span class="text-[11px] text-slate-400">Tối đa 20MB</span>
+        </div>
+
+        <!-- Drag & Drop Zone -->
+        <form id="uploadForm" class="flex flex-col gap-3">
+          <label id="dropzone" for="pdfInput" class="relative group border-2 border-dashed border-slate-700 hover:border-indigo-500/80 rounded-xl p-6 flex flex-col items-center justify-center gap-3 cursor-pointer bg-slate-900/40 hover:bg-slate-800/50 transition-all duration-300">
+            <input type="file" id="pdfInput" name="pdfFile" accept="application/pdf" class="hidden">
+            <div class="w-12 h-12 rounded-full bg-slate-800 border border-slate-700 group-hover:scale-110 group-hover:border-indigo-500/50 flex items-center justify-center text-slate-400 group-hover:text-indigo-400 transition duration-300">
+              <i class="fa-solid fa-cloud-arrow-up text-xl"></i>
+            </div>
+            <div class="text-center">
+              <p class="text-xs font-medium text-slate-300 group-hover:text-indigo-300">
+                Nhấp để chọn file hoặc kéo thả PDF vào đây
+              </p>
+              <p class="text-[11px] text-slate-500 mt-1">Chỉ chấp nhận định dạng .PDF</p>
+            </div>
+          </label>
+          
+          <button type="submit" id="uploadBtn" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-medium text-xs shadow-lg shadow-indigo-600/25 transition duration-200 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-upload"></i>
+            <span>Bắt đầu Upload & Phân Tích</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- Active Document Information -->
+      <div class="glass-panel rounded-2xl p-5 shadow-xl flex-1 flex flex-col justify-between border border-slate-800">
+        <div>
+          <h3 class="font-semibold text-xs text-slate-400 uppercase tracking-wider mb-3">Tài liệu đang xử lý</h3>
+          
+          <div id="docStatusContainer">
+            <% if (activeDocument) { %>
+              <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col gap-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex items-center gap-3 overflow-hidden">
+                    <div class="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                      <i class="fa-solid fa-file-lines text-base"></i>
+                    </div>
+                    <div class="truncate">
+                      <p class="text-xs font-semibold text-slate-200 truncate" title="<%= activeDocument.filename %>">
+                        <%= activeDocument.filename %>
+                      </p>
+                      <p class="text-[11px] text-slate-400"><%= activeDocument.size %> • Tải lúc <%= activeDocument.uploadedAt %></p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-slate-800/60 text-[11px]">
+                  <span class="text-slate-400">Trạng thái Vector:</span>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium flex items-center gap-1">
+                    <i class="fa-solid fa-circle-check text-[10px]"></i> Ready in Memory
+                  </span>
+                </div>
+              </div>
+            <% } else { %>
+              <div class="p-6 rounded-xl border border-slate-800/60 bg-slate-900/30 text-center flex flex-col items-center justify-center gap-2">
+                <i class="fa-solid fa-folder-open text-slate-600 text-2xl"></i>
+                <p class="text-xs text-slate-400">Chưa có tài liệu nào được nạp vào hệ thống.</p>
+                <p class="text-[11px] text-slate-500">Vui lòng tải lên file PDF phía trên để bắt đầu hỏi đáp.</p>
+              </div>
+            <% } %>
+          </div>
+
+          <!-- Suggested Prompts -->
+          <div class="mt-6">
+            <h4 class="text-xs font-semibold text-slate-400 mb-2">Gợi ý câu hỏi nhanh:</h4>
+            <div class="flex flex-col gap-2">
+              <button onclick="usePrompt('Tóm tắt các ý chính quan trọng trong tài liệu này')" class="text-left text-xs p-3.5 rounded-lg bg-slate-900/40 hover:bg-slate-800/60 border border-slate-800 text-slate-300 hover:text-indigo-300 transition duration-150 flex items-center justify-between group">
+                <span>📌 Tóm tắt nội dung chính</span>
+                <i class="fa-solid fa-chevron-right text-[10px] text-slate-600 group-hover:text-indigo-400"></i>
+              </button>
+              <button onclick="usePrompt('Liệt kê 3 từ khóa hoặc chủ đề quan trọng nhất')" class="text-left text-xs p-3.5 rounded-lg bg-slate-900/40 hover:bg-slate-800/60 border border-slate-800 text-slate-300 hover:text-indigo-300 transition duration-150 flex items-center justify-between group">
+                <span>🔑 Các từ khóa chính</span>
+                <i class="fa-solid fa-chevron-right text-[10px] text-slate-600 group-hover:text-indigo-400"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <% if (activeDocument) { %>
+          <button id="resetBtn" onclick="resetDocument()" class="mt-4 w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-rose-900/30 text-slate-400 hover:text-rose-400 border border-slate-700/50 hover:border-rose-500/30 text-xs transition duration-200 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-trash-can text-xs"></i>
+            <span>Đổi/Xóa tài liệu hiện tại</span>
+          </button>
+        <% } %>
+      </div>
+    </aside>
+
+    <!-- RIGHT MAIN AREA: RAG Chat Box (8 Cols) -->
+    <section class="lg:col-span-8 glass-panel rounded-2xl shadow-2xl border border-slate-800 flex flex-col h-full overflow-hidden">
+      
+      <!-- Chat Header -->
+      <div class="p-4 border-b border-slate-800 bg-slate-900/40 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-r from-purple-600 to-pink-600 flex items-center justify-center text-white text-sm shadow-md">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+          </div>
+          <div>
+            <h2 class="text-sm font-semibold text-slate-100 flex items-center gap-2">
+              Gemini 3.5 Flash RAG Assistant
+            </h2>
+            <p class="text-[11px] text-slate-400">Hỏi đáp chính xác dựa trên Vector Retrieval dữ liệu PDF</p>
+          </div>
+        </div>
+        <button onclick="clearChatMessages()" class="text-slate-500 hover:text-slate-300 text-xs flex items-center gap-1 transition">
+          <i class="fa-solid fa-broom"></i> Xóa hội thoại
+        </button>
+      </div>
+
+      <!-- Chat Messages Scrollable Box -->
+      <div id="chatMessages" class="flex-1 p-4 sm:p-6 overflow-y-auto flex flex-col gap-4">
+        
+        <!-- Bot Welcome Message -->
+        <div class="flex items-start gap-3 max-w-[85%]">
+          <div class="w-8 h-8 rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-400 flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-robot text-sm"></i>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-800 rounded-2xl rounded-tl-none p-4 text-xs text-slate-200 leading-relaxed shadow-md">
+            <p class="font-semibold text-purple-400 mb-1">Xin chào! 👋</p>
+            <p>Tôi là trợ lý AI RAG kết nối **Google Gemini 3.5 Flash**. Hãy tải lên 1 tài liệu PDF ở bảng bên trái và đặt câu hỏi cho tôi. Tôi sẽ trích xuất và trả lời chính xác dựa theo tài liệu đó!</p>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Typing Indicator -->
+      <div id="typingIndicator" class="hidden px-6 py-2">
+        <div class="flex items-center gap-3">
+          <div class="w-7 h-7 rounded-lg bg-purple-600/20 text-purple-400 flex items-center justify-center shrink-0">
+            <i class="fa-solid fa-brain text-xs animate-spin"></i>
+          </div>
+          <div class="bg-slate-900/60 border border-slate-800/80 rounded-full px-4 py-2 flex items-center gap-2">
+            <span class="text-[11px] text-purple-300 font-medium">Gemini 3.5 đang truy vấn vector & tạo phản hồi</span>
+            <div class="flex gap-1 items-center ml-1">
+              <div class="typing-dot"></div>
+              <div class="typing-dot"></div>
+              <div class="typing-dot"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chat Input Form -->
+      <div class="p-4 border-t border-slate-800 bg-slate-900/60">
+        <form id="chatForm" class="flex items-center gap-3">
+          <div class="relative flex-1">
+            <textarea 
+              id="userQuery" 
+              rows="1" 
+              placeholder="Nhập câu hỏi của bạn về nội dung file PDF..." 
+              class="w-full bg-slate-950/80 border border-slate-800 focus:border-indigo-500/80 focus:ring-1 focus:ring-indigo-500/50 rounded-xl px-4 py-3 text-xs text-slate-100 placeholder-slate-500 resize-none outline-none transition duration-200"
+              onkeydown="handleKeyDown(event)"></textarea>
+          </div>
+          <button 
+            type="submit" 
+            id="sendBtn"
+            class="h-11 px-5 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:opacity-90 text-white font-medium text-xs shadow-lg shadow-purple-600/20 transition duration-200 flex items-center gap-2 shrink-0">
+            <span>Gửi</span>
+            <i class="fa-solid fa-paper-plane text-xs"></i>
+          </button>
+        </form>
+        <div class="flex items-center justify-between mt-2 text-[10px] text-slate-500 px-1">
+          <span>Nhấn Enter để gửi, Shift + Enter để xuống dòng</span>
+          <span>Retrieval Top-K: 4 chunks</span>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- PDF Page Image Preview Lightbox Modal -->
+  <div id="imageModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeImageModal()">
+    <div class="relative max-w-4xl w-full max-h-[90vh] bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden p-4 flex flex-col items-center gap-3 shadow-2xl" onclick="event.stopPropagation()">
+      <div class="w-full flex items-center justify-between border-b border-slate-800 pb-2">
+        <h3 id="imageModalTitle" class="text-xs font-semibold text-indigo-400 flex items-center gap-2">
+          <i class="fa-solid fa-file-image text-sm"></i> Xem Ảnh Trang Tài Liệu Trích Dẫn
+        </h3>
+        <button onclick="closeImageModal()" class="text-slate-400 hover:text-white text-base">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="overflow-auto max-h-[75vh] w-full flex justify-center bg-slate-950 rounded-xl p-2">
+        <img id="imageModalImg" src="" alt="Trang PDF Trích Dẫn" class="max-w-full h-auto rounded shadow-lg">
+      </div>
+    </div>
+  </div>
+
+  <!-- Frontend JS logic -->
+  <script src="/js/main.js"></script>
+</body>
+</html>

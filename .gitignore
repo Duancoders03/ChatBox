@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Environment Variables
+.env
+.env.local
+
+# Uploaded PDF Files
+uploads/*
+!uploads/.gitkeep
+
+# System & IDE Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs & Debugging
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Temporary test scripts
+test-*.js
+find-*.js
