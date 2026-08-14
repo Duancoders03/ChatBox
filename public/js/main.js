@@ -1,4 +1,4 @@
-let cachedPdfDoc = null;
+const pdfDocCacheMap = new Map();
 
 document.addEventListener("DOMContentLoaded", () => {
   const uploadForm = document.getElementById("uploadForm");
@@ -9,25 +9,24 @@ document.addEventListener("DOMContentLoaded", () => {
   const chatMessages = document.getElementById("chatMessages");
   const typingIndicator = document.getElementById("typingIndicator");
 
-  // Pre-load PDF document if available
-  loadPdfDocument();
-
-  // 1. PDF File Upload Handler
+  // 1. PDF File Upload Handler (Multi-PDF Support)
   if (uploadForm) {
     uploadForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const file = pdfInput.files[0];
+      const files = pdfInput.files;
 
-      if (!file) {
-        alert("Vui lòng chọn 1 file PDF để tải lên!");
+      if (!files || files.length === 0) {
+        alert("Vui lòng chọn ít nhất 1 file PDF để tải lên!");
         return;
       }
 
       const formData = new FormData();
-      formData.append("pdfFile", file);
+      for (let i = 0; i < files.length; i++) {
+        formData.append("pdfFiles", files[i]);
+      }
 
       uploadBtn.disabled = true;
-      uploadBtn.innerHTML = `<i class="fa-solid fa-spinner animate-spin"></i> <span>Đang xử lý PDF...</span>`;
+      uploadBtn.innerHTML = `<i class="fa-solid fa-spinner animate-spin"></i> <span>Đang xử lý ${files.length} file PDF...</span>`;
 
       try {
         const response = await fetch("/api/upload", {
@@ -38,7 +37,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const data = await response.json();
 
         if (data.success) {
-          showNotification("Tải file PDF thành công!", "success");
+          showNotification(data.message || "Tải các file PDF thành công!", "success");
           window.location.reload();
         } else {
           showNotification(data.message || "Lỗi tải file", "error");
@@ -48,7 +47,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showNotification("Lỗi kết nối tới server.", "error");
       } finally {
         uploadBtn.disabled = false;
-        uploadBtn.innerHTML = `<i class="fa-solid fa-upload"></i> <span>Bắt đầu Upload & Phân Tích</span>`;
+        uploadBtn.innerHTML = `<i class="fa-solid fa-upload"></i> <span>Upload & Nạp Các File PDF</span>`;
       }
     });
   }
@@ -82,7 +81,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await response.json();
 
       if (data.success) {
-        await appendMessage("bot", data.answer, data.sources);
+        await appendMessage("bot", data.answer, data.sources, data.graphData);
       } else {
         await appendMessage("bot", `⚠️ ${data.message}`);
       }
@@ -96,7 +95,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Append Message to Chat Box
-  async function appendMessage(sender, text, sources = null) {
+  async function appendMessage(sender, text, sources = null, graphData = null) {
     const msgDiv = document.createElement("div");
     msgDiv.className = `flex items-start gap-3 ${sender === "user" ? "justify-end" : "max-w-[88%]"}`;
 
@@ -112,30 +111,42 @@ document.addEventListener("DOMContentLoaded", () => {
     } else {
       let sourcesHtml = "";
       const previewContainerId = `pdf-previews-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const graphCanvasId = `graph-canvas-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
       if (sources && sources.length > 0) {
         sourcesHtml = `
           <div class="mt-3 pt-3 border-t border-slate-800/80 text-[11px] text-slate-400">
             <p class="font-medium text-purple-400 flex items-center gap-1 mb-1.5">
-              <i class="fa-solid fa-quote-left text-[10px]"></i> Nguồn trích dẫn (Vector Top-K):
+              <i class="fa-solid fa-quote-left text-[10px]"></i> Nguồn trích dẫn (Vector Top-K Multi-PDF):
             </p>
-            <div class="flex flex-wrap gap-1.5 mb-2">
-              ${[...new Set(sources.map((s) => s.page))]
+            <div class="flex flex-wrap gap-1.5">
+              ${sources
                 .map(
-                  (p) =>
-                    `<span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 text-[10px]">Trang ${p}</span>`,
+                  (s) =>
+                    `<span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 text-[10px] flex items-center gap-1">
+                       <i class="fa-solid fa-file-pdf text-rose-400 text-[9px]"></i> ${escapeHtml(s.filename || 'PDF')} (Trang ${s.page})
+                     </span>`,
                 )
                 .join("")}
             </div>
-            
-            <p class="font-medium text-indigo-300 flex items-center gap-1 mt-2 mb-2">
-              <i class="fa-solid fa-image text-[11px]"></i> Hình ảnh trang PDF trích dẫn:
-            </p>
-            <div id="${previewContainerId}" class="flex flex-wrap gap-2 mt-1 min-h-[40px]">
-              <div class="text-[11px] text-slate-500 italic flex items-center gap-1">
-                <i class="fa-solid fa-spinner animate-spin text-[10px]"></i> Đang render ảnh trang PDF...
-              </div>
+          </div>
+        `;
+      }
+
+      let graphHtml = "";
+      if (graphData && graphData.nodes && graphData.nodes.length > 0) {
+        const encodedGraph = encodeURIComponent(JSON.stringify(graphData));
+        graphHtml = `
+          <div class="mt-3 pt-3 border-t border-slate-800/80 text-[11px]">
+            <div class="flex items-center justify-between mb-1.5">
+              <p class="font-medium text-emerald-400 flex items-center gap-1">
+                <i class="fa-solid fa-diagram-project text-[11px]"></i> Sơ đồ Đồ Thị Tri Thức (Knowledge Graph):
+              </p>
+              <button onclick="openGraphModal('${encodedGraph}')" class="px-2 py-0.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] flex items-center gap-1 font-medium transition cursor-pointer">
+                <i class="fa-solid fa-expand text-[9px]"></i> Phóng to
+              </button>
             </div>
+            <div id="${graphCanvasId}" class="w-full h-48 bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden shadow-inner"></div>
           </div>
         `;
       }
@@ -144,47 +155,51 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="w-8 h-8 rounded-lg bg-purple-600/20 border border-purple-500/30 text-purple-400 flex items-center justify-center shrink-0">
           <i class="fa-solid fa-robot text-sm"></i>
         </div>
-        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl rounded-tl-none p-4 text-xs text-slate-200 leading-relaxed shadow-md">
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl rounded-tl-none p-4 text-xs text-slate-200 leading-relaxed shadow-md w-full">
           <div class="whitespace-pre-line">${escapeHtml(text)}</div>
+          ${graphHtml}
           ${sourcesHtml}
         </div>
       `;
 
-      // Async render PDF page thumbnails
-      if (sources && sources.length > 0) {
-        setTimeout(async () => {
-          const container = document.getElementById(previewContainerId);
+      // Async render Knowledge Graph with Vis.js
+      if (graphData && graphData.nodes && graphData.nodes.length > 0 && typeof vis !== "undefined") {
+        setTimeout(() => {
+          const container = document.getElementById(graphCanvasId);
           if (!container) return;
 
-          const uniquePages = [
-            ...new Set(sources.map((s) => s.page).filter(Boolean)),
-          ];
-          container.innerHTML = "";
+          const nodes = new vis.DataSet(
+            graphData.nodes.map((n) => ({
+              id: n.id,
+              label: n.label,
+              color: { background: "#4f46e5", border: "#818cf8" },
+              font: { color: "#ffffff", size: 10 },
+              shape: "box",
+              margin: 8,
+            }))
+          );
 
-          for (const pageNum of uniquePages) {
-            const dataUrl = await renderPdfPageToDataUrl(pageNum);
-            if (dataUrl) {
-              const imgCard = document.createElement("div");
-              imgCard.className =
-                "group relative rounded-lg overflow-hidden border border-slate-700/80 bg-slate-950 cursor-pointer shadow-md hover:border-indigo-500 transition duration-200 shrink-0";
-              imgCard.onclick = () => openImageModal(dataUrl, pageNum);
-              imgCard.innerHTML = `
-                <img src="${dataUrl}" alt="Trang ${pageNum}" class="w-24 h-32 object-cover opacity-90 group-hover:opacity-100 group-hover:scale-105 transition duration-200" />
-                <div class="absolute bottom-0 inset-x-0 bg-slate-900/90 backdrop-blur-sm px-1.5 py-0.5 text-[10px] text-slate-200 font-medium flex items-center justify-between">
-                  <span>Trang ${pageNum}</span>
-                  <i class="fa-solid fa-up-right-and-down-left-from-center text-[8px] text-indigo-400"></i>
-                </div>
-              `;
-              container.appendChild(imgCard);
-            }
-          }
+          const edges = new vis.DataSet(
+            graphData.edges.map((e) => ({
+              from: e.from,
+              to: e.to,
+              label: e.label,
+              font: { color: "#94a3b8", size: 9, align: "top" },
+              arrows: "to",
+              color: { color: "#64748b" },
+            }))
+          );
 
-          if (container.children.length === 0) {
-            container.innerHTML = `<span class="text-[11px] text-slate-500 italic">Không thể xem trước trang PDF</span>`;
-          }
-          scrollToBottom();
+          const data = { nodes, edges };
+          const options = {
+            physics: { enabled: true, solver: "forceAtlas2Based" },
+            interaction: { zoomView: true, dragNodes: true },
+          };
+
+          new vis.Network(container, data, options);
         }, 100);
       }
+
     }
 
     chatMessages.appendChild(msgDiv);
@@ -196,6 +211,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function escapeHtml(str) {
+    if (!str) return '';
     return str
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
@@ -204,7 +220,7 @@ document.addEventListener("DOMContentLoaded", () => {
       .replace(/'/g, "&#039;");
   }
 
-  // 0. API Connection Health Check
+  // API Connection Health Check
   async function checkApiHealth() {
     const dot = document.getElementById("apiStatusDot");
     const text = document.getElementById("apiStatusText");
@@ -237,30 +253,31 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
-// Helper PDF rendering using PDF.js
-async function loadPdfDocument() {
-  if (cachedPdfDoc) return cachedPdfDoc;
+// Helper PDF rendering using PDF.js for Multi-PDF support
+async function loadPdfDocument(filename = null) {
+  const cacheKey = filename || "default";
+  if (pdfDocCacheMap.has(cacheKey)) return pdfDocCacheMap.get(cacheKey);
   if (typeof window.pdfjsLib === "undefined") return null;
 
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
     "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 
   try {
-    const pdf = await window.pdfjsLib.getDocument("/api/pdf").promise;
-    cachedPdfDoc = pdf;
+    const url = filename
+      ? `/api/pdf?filename=${encodeURIComponent(filename)}`
+      : "/api/pdf";
+    const pdf = await window.pdfjsLib.getDocument(url).promise;
+    pdfDocCacheMap.set(cacheKey, pdf);
     return pdf;
   } catch (e) {
-    console.warn(
-      "[PDF.js] Chưa có file PDF để xem trước hoặc lỗi nạp file:",
-      e,
-    );
+    console.warn(`[PDF.js] Chưa có file PDF [${filename}] để xem trước:`, e);
     return null;
   }
 }
 
-async function renderPdfPageToDataUrl(pageNum, scale = 1.3) {
+async function renderPdfPageToDataUrl(pageNum, filename = null, scale = 1.3) {
   try {
-    const pdf = await loadPdfDocument();
+    const pdf = await loadPdfDocument(filename);
     if (!pdf) return null;
     if (pageNum > pdf.numPages || pageNum < 1) return null;
 
@@ -275,27 +292,66 @@ async function renderPdfPageToDataUrl(pageNum, scale = 1.3) {
     await page.render({ canvasContext: context, viewport }).promise;
     return canvas.toDataURL("image/png");
   } catch (err) {
-    console.error(`Lỗi render trang ${pageNum}:`, err);
+    console.error(`Lỗi render trang ${pageNum} file ${filename}:`, err);
     return null;
   }
 }
 
-// Lightbox Modal Functions
-function openImageModal(imgUrl, pageNum) {
-  const modal = document.getElementById("imageModal");
-  const img = document.getElementById("imageModalImg");
-  const title = document.getElementById("imageModalTitle");
-  if (modal && img) {
-    img.src = imgUrl;
-    if (title)
-      title.innerHTML = `<i class="fa-solid fa-file-image text-sm"></i> Xem Ảnh Chi Tiết Trang ${pageNum}`;
+// Knowledge Graph Fullscreen Modal Functions
+let fullscreenNetworkInstance = null;
+
+function openGraphModal(graphDataJsonStr) {
+  try {
+    const graphData = JSON.parse(decodeURIComponent(graphDataJsonStr));
+    const modal = document.getElementById("graphModal");
+    const container = document.getElementById("graphModalCanvas");
+
+    if (!modal || !container || !graphData || !graphData.nodes) return;
+
     modal.classList.remove("hidden");
+    container.innerHTML = "";
+
+    const nodes = new vis.DataSet(
+      graphData.nodes.map((n) => ({
+        id: n.id,
+        label: n.label,
+        color: { background: "#4f46e5", border: "#818cf8" },
+        font: { color: "#ffffff", size: 12 },
+        shape: "box",
+        margin: 10,
+      }))
+    );
+
+    const edges = new vis.DataSet(
+      graphData.edges.map((e) => ({
+        from: e.from,
+        to: e.to,
+        label: e.label,
+        font: { color: "#cbd5e1", size: 10, align: "top" },
+        arrows: "to",
+        color: { color: "#64748b" },
+      }))
+    );
+
+    const data = { nodes, edges };
+    const options = {
+      physics: { enabled: true, solver: "forceAtlas2Based" },
+      interaction: { zoomView: true, dragNodes: true, hover: true },
+    };
+
+    fullscreenNetworkInstance = new vis.Network(container, data, options);
+  } catch (err) {
+    console.error("Lỗi khi mở Graph Modal:", err);
   }
 }
 
-function closeImageModal() {
-  const modal = document.getElementById("imageModal");
+function closeGraphModal() {
+  const modal = document.getElementById("graphModal");
   if (modal) modal.classList.add("hidden");
+  if (fullscreenNetworkInstance) {
+    fullscreenNetworkInstance.destroy();
+    fullscreenNetworkInstance = null;
+  }
 }
 
 // Quick Prompt Buttons
@@ -326,7 +382,7 @@ function clearChatMessages() {
         </div>
         <div class="bg-slate-900/90 border border-slate-800 rounded-2xl rounded-tl-none p-4 text-xs text-slate-200 leading-relaxed shadow-md">
           <p class="font-semibold text-purple-400 mb-1">Hội thoại đã được xóa! 👋</p>
-          <p>Đặt câu hỏi bất kỳ liên quan đến tài liệu PDF của bạn.</p>
+          <p>Đặt câu hỏi bất kỳ liên quan đến các tài liệu PDF của bạn.</p>
         </div>
       </div>
     `;
@@ -335,12 +391,12 @@ function clearChatMessages() {
 
 // Reset document
 async function resetDocument() {
-  if (confirm("Bạn có chắc chắn muốn xóa/thay đổi tài liệu hiện tại không?")) {
+  if (confirm("Bạn có chắc chắn muốn xóa tất cả tài liệu hiện tại không?")) {
     try {
       const res = await fetch("/api/reset", { method: "POST" });
       const data = await res.json();
       if (data.success) {
-        cachedPdfDoc = null;
+        pdfDocCacheMap.clear();
         window.location.reload();
       }
     } catch (e) {

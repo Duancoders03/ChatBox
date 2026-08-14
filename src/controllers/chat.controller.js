@@ -28,6 +28,7 @@ export class ChatController {
         success: true,
         answer: result.answer,
         sources: result.sources,
+        graphData: result.graphData,
       });
     } catch (error) {
       console.error("[ChatController Error]", error);

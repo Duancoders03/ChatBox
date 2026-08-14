@@ -18,8 +18,9 @@ const storage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: (req, file, cb) => {
+    const originalName = Buffer.from(file.originalname, 'latin1').toString('utf8');
     const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    cb(null, `${uniqueSuffix}-${file.originalname}`);
+    cb(null, `${uniqueSuffix}-${originalName}`);
   },
 });
 
@@ -37,8 +38,9 @@ const upload = multer({
 
 const router = Router();
 
-router.post("/upload", upload.single("pdfFile"), UploadController.handleUpload);
+router.post("/upload", upload.array("pdfFiles", 10), UploadController.handleUpload);
 router.post("/reset", UploadController.handleReset);
+router.delete("/document/:id", UploadController.handleDeleteDocument);
 router.get("/pdf", UploadController.getPdf);
 
 export default router;

@@ -8,8 +8,14 @@ Giao diện được thiết kế hiện đại với **Tailwind CSS (Dark Mode 
 
 ## 🌟 Tính Năng Nổi Bật (Features)
 
+- **Hỗ Trợ Multi-PDF (Upload & Hỏi Đáp Nhiều File Cùng Lúc)**:
+  - Cho phép người dùng chọn và tải lên nhiều file PDF đồng thời.
+  - Quản lý danh sách tài liệu linh hoạt trong sidebar.
+  - Tìm kiếm RAG tổng hợp thông tin từ nhiều file PDF khác nhau trong một câu hỏi.
 - **Kiến Trúc Phân Lớp (Clean Layered Architecture)**: Đạt chuẩn tổ chức dự án chuyên nghiệp theo mô hình **Route - Controller - Service** (định danh `.route.js`, `.controller.js`, `.service.js`).
-- **Trích Xuất & Phân Tích PDF**: Sử dụng `@langchain/community` kết hợp `RecursiveCharacterTextSplitter` cắt nhỏ file PDF thành các đoạn văn bản (Chunks ~ 800 ký tự) tối ưu cho việc tìm kiếm.
+- **Hybrid GraphRAG (Vector Search + Knowledge Graph)**:
+  - Kết hợp độ tương đồng **Vector Search (Google Embeddings `gemini-embedding-001`)** và **Đồ thị tri thức In-Memory Knowledge Graph** trích xuất từ **Gemini 3.5 Flash**.
+  - Hiển thị sơ đồ **Đồ Thị Tri Thức Mạng Lưới (Interactive Vis.js Network Canvas)** trực tiếp dưới phản hồi AI.
 - **Tích Hợp Google Gemini API**: 
   - Mô hình **LLM**: `gemini-3.5-flash` cho phản hồi tự nhiên, chính xác và tốc độ cực nhanh.
   - Mô hình **Embedding**: `gemini-embedding-001` sinh vector 3072 chiều.
@@ -23,12 +29,30 @@ Giao diện được thiết kế hiện đại với **Tailwind CSS (Dark Mode 
 
 ---
 
+## 📚 Tài Liệu Kỹ Thuật & Kiến Trúc (Documentation & Specs)
+
+Dự án cung cấp hệ thống tài liệu kỹ thuật chuyên sâu nằm trong thư mục [`docs/`](./docs/):
+
+1. 📄 **[GraphRAG_Hybrid_Spec.md](./docs/GraphRAG_Hybrid_Spec.md)**: 
+   - Đặc tả kiến trúc **Multi-File Hybrid GraphRAG** chi tiết.
+   - Sơ đồ quy trình tổng quan (Overview Workflow Diagram) phân định rõ 2 pha gọi AI API: **Pha 1 Indexing** (`GraphService`) lúc Upload PDF và **Pha 2 Query** (`RagService`) lúc Chat.
+   - Hướng dẫn cơ chế phóng to Đồ thị Tri thức toàn màn hình (Fullscreen Network Modal).
+2. 📄 **[RAG_PDF_Chatbot_Spec.md](./docs/RAG_PDF_Chatbot_Spec.md)**: 
+   - Đặc tả tổng quan hệ thống RAG PDF Chatbot với kiến trúc phân lớp Clean Layered Architecture (`.route.js`, `.controller.js`, `.service.js`).
+   - Cơ chế kiểm tra kết nối thời gian thực (Health Check & Live Status Badge).
+3. 📄 **[GraphRAG_Strategies.md](./docs/GraphRAG_Strategies.md)**: 
+   - Bảng phân tích và so sánh các chiến lược triển khai GraphRAG tiên tiến.
+
+---
+
 ## 📁 Cấu Trúc Thư Mục (Directory Structure)
 
 ```text
 Demo RAG/
 ├── docs/                            # Tài liệu đặc tả kỹ thuật dự án (.md)
-│   └── RAG_PDF_Chatbot_Spec.md
+│   ├── GraphRAG_Hybrid_Spec.md      # Đặc tả Multi-File Hybrid GraphRAG & Workflow
+│   ├── GraphRAG_Strategies.md       # So sánh chiến lược GraphRAG
+│   └── RAG_PDF_Chatbot_Spec.md      # Đặc tả hệ thống RAG PDF Chatbot
 ├── public/                          # Static assets
 │   ├── css/
 │   │   └── style.css                # Glassmorphic Custom Styles

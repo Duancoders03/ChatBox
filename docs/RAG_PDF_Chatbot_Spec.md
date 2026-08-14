@@ -4,11 +4,13 @@
 
 Dự án xây dựng một hệ thống **RAG (Retrieval-Augmented Generation) Chatbot** bằng **Node.js**, kết hợp trực tiếp với mô hình **Google Gemini 3.5 Flash** (`gemini-3.5-flash`) và mô hình nhúng vector **Google Embeddings** (`gemini-embedding-001`). Hệ thống tuân thủ kiến trúc **Layered Architecture** (Route - Controller - Service) với chuẩn đặt tên file `.route.js`, `.controller.js`, `.service.js`.
 
-### RAG là gì trong ngữ cảnh này?
+### RAG là gì trong ngữ cảnh dự án này?
 
-1. **Retrieval (Truy vấn)**: Trích xuất và tìm kiếm các đoạn văn bản trong file PDF có liên quan nhất tới câu hỏi của người dùng thông qua so sánh độ tương đồng vector (Vector Similarity Search với Top-K = 4).
-2. **Augmented (Bổ sung)**: Ghép các đoạn văn bản tìm được vào ngữ cảnh (Context) của Prompt.
-3. **Generation (Tạo câu trả lời)**: Mô hình **Google Gemini 3.5 Flash** tiếp nhận Prompt có chứa ngữ cảnh và tạo câu trả lời tự nhiên, chính xác, tránh tình trạng bị "bịa đặt" (Hallucination).
+1. **Retrieval (Truy vấn kép Multi-PDF)**:
+   - **Vector Search**: Trích xuất các đoạn văn bản trong các file PDF có độ tương đồng cao nhất (Vector Similarity Search với Top-K = 4).
+   - **Graph Search**: Duyệt các nút mối quan hệ thực thể `(Subject - Predicate - Object)` trên Đồ thị Tri thức In-Memory.
+2. **Augmented (Bổ sung)**: Ghép ngữ cảnh Văn bản và ngữ cảnh Triplets Đồ thị thành Ngữ cảnh Lai (Hybrid Context).
+3. **Generation (Tạo câu trả lời)**: Mô hình **Google Gemini 3.5 Flash** tiếp nhận Hybrid Prompt chứa thông tin từ nhiều file PDF và tạo câu trả lời tự nhiên, chính xác, không bị "bịa đặt" (Hallucination).
 
 ---
 

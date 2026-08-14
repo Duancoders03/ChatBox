@@ -34,6 +34,8 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <!-- PDF.js CDN for client-side PDF page image rendering -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Vis.js Network CDN for Knowledge Graph Visualization -->
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
   <!-- Custom Style -->
   <link rel="stylesheet" href="/css/style.css">
 </head>
@@ -87,59 +89,77 @@
         <!-- Drag & Drop Zone -->
         <form id="uploadForm" class="flex flex-col gap-3">
           <label id="dropzone" for="pdfInput" class="relative group border-2 border-dashed border-slate-700 hover:border-indigo-500/80 rounded-xl p-6 flex flex-col items-center justify-center gap-3 cursor-pointer bg-slate-900/40 hover:bg-slate-800/50 transition-all duration-300">
-            <input type="file" id="pdfInput" name="pdfFile" accept="application/pdf" class="hidden">
+            <input type="file" id="pdfInput" name="pdfFiles" accept="application/pdf" multiple class="hidden">
             <div class="w-12 h-12 rounded-full bg-slate-800 border border-slate-700 group-hover:scale-110 group-hover:border-indigo-500/50 flex items-center justify-center text-slate-400 group-hover:text-indigo-400 transition duration-300">
               <i class="fa-solid fa-cloud-arrow-up text-xl"></i>
             </div>
             <div class="text-center">
               <p class="text-xs font-medium text-slate-300 group-hover:text-indigo-300">
-                Nhấp để chọn file hoặc kéo thả PDF vào đây
+                Nhấp để chọn file hoặc kéo thả nhiều PDF vào đây
               </p>
-              <p class="text-[11px] text-slate-500 mt-1">Chỉ chấp nhận định dạng .PDF</p>
+              <p class="text-[11px] text-slate-500 mt-1">Hỗ trợ chọn nhiều file PDF cùng lúc</p>
             </div>
           </label>
           
           <button type="submit" id="uploadBtn" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-medium text-xs shadow-lg shadow-indigo-600/25 transition duration-200 flex items-center justify-center gap-2">
             <i class="fa-solid fa-upload"></i>
-            <span>Bắt đầu Upload & Phân Tích</span>
+            <span>Upload & Nạp Các File PDF</span>
           </button>
         </form>
       </div>
 
       <!-- Active Document Information -->
-      <div class="glass-panel rounded-2xl p-5 shadow-xl flex-1 flex flex-col justify-between border border-slate-800">
+      <div class="glass-panel rounded-2xl p-5 shadow-xl flex-1 flex flex-col justify-between border border-slate-800 overflow-hidden">
         <div>
-          <h3 class="font-semibold text-xs text-slate-400 uppercase tracking-wider mb-3">Tài liệu đang xử lý</h3>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-semibold text-xs text-slate-400 uppercase tracking-wider">Danh sách tài liệu đã nạp</h3>
+            <button onclick="resetDocument()" class="text-[11px] text-rose-400 hover:text-rose-300 flex items-center gap-1 font-medium">
+              <i class="fa-solid fa-trash-can text-[10px]"></i> Xóa tất cả
+            </button>
+          </div>
           
-          <div id="docStatusContainer">
-            <% if (activeDocument) { %>
-              <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col gap-3">
-                <div class="flex items-start justify-between gap-3">
+          <div id="docStatusContainer" class="flex flex-col gap-2 max-h-60 overflow-y-auto pr-1">
+            <% if (typeof activeDocuments !== 'undefined' && activeDocuments.length > 0) { %>
+              <% activeDocuments.forEach(function(doc) { %>
+                <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-3 group hover:border-slate-700 transition">
                   <div class="flex items-center gap-3 overflow-hidden">
-                    <div class="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
-                      <i class="fa-solid fa-file-lines text-base"></i>
+                    <div class="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                      <i class="fa-solid fa-file-pdf text-xs"></i>
                     </div>
                     <div class="truncate">
-                      <p class="text-xs font-semibold text-slate-200 truncate" title="<%= activeDocument.filename %>">
-                        <%= activeDocument.filename %>
+                      <p class="text-xs font-semibold text-slate-200 truncate" title="<%= doc.filename %>">
+                        <%= doc.filename %>
                       </p>
-                      <p class="text-[11px] text-slate-400"><%= activeDocument.size %> • Tải lúc <%= activeDocument.uploadedAt %></p>
+                      <p class="text-[10px] text-slate-400"><%= doc.size %> • <%= doc.uploadedAt %></p>
                     </div>
                   </div>
-                </div>
-
-                <div class="flex items-center justify-between pt-2 border-t border-slate-800/60 text-[11px]">
-                  <span class="text-slate-400">Trạng thái Vector:</span>
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium flex items-center gap-1">
-                    <i class="fa-solid fa-circle-check text-[10px]"></i> Ready in Memory
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-medium shrink-0">
+                    Ready
                   </span>
                 </div>
+              <% }); %>
+            <% } else if (activeDocument) { %>
+              <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 overflow-hidden">
+                  <div class="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-file-pdf text-xs"></i>
+                  </div>
+                  <div class="truncate">
+                    <p class="text-xs font-semibold text-slate-200 truncate" title="<%= activeDocument.filename %>">
+                      <%= activeDocument.filename %>
+                    </p>
+                    <p class="text-[10px] text-slate-400"><%= activeDocument.size %> • <%= activeDocument.uploadedAt %></p>
+                  </div>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-medium shrink-0">
+                  Ready
+                </span>
               </div>
             <% } else { %>
               <div class="p-6 rounded-xl border border-slate-800/60 bg-slate-900/30 text-center flex flex-col items-center justify-center gap-2">
                 <i class="fa-solid fa-folder-open text-slate-600 text-2xl"></i>
                 <p class="text-xs text-slate-400">Chưa có tài liệu nào được nạp vào hệ thống.</p>
-                <p class="text-[11px] text-slate-500">Vui lòng tải lên file PDF phía trên để bắt đầu hỏi đáp.</p>
+                <p class="text-[11px] text-slate-500">Vui lòng tải lên các file PDF phía trên để bắt đầu hỏi đáp.</p>
               </div>
             <% } %>
           </div>
@@ -252,20 +272,21 @@
 
   </main>
 
-  <!-- PDF Page Image Preview Lightbox Modal -->
-  <div id="imageModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeImageModal()">
-    <div class="relative max-w-4xl w-full max-h-[90vh] bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden p-4 flex flex-col items-center gap-3 shadow-2xl" onclick="event.stopPropagation()">
-      <div class="w-full flex items-center justify-between border-b border-slate-800 pb-2">
-        <h3 id="imageModalTitle" class="text-xs font-semibold text-indigo-400 flex items-center gap-2">
-          <i class="fa-solid fa-file-image text-sm"></i> Xem Ảnh Trang Tài Liệu Trích Dẫn
+  <!-- Knowledge Graph Fullscreen Modal -->
+  <div id="graphModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-md flex items-center justify-center p-4" onclick="closeGraphModal()">
+    <div class="relative max-w-6xl w-full h-[85vh] bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden p-4 flex flex-col gap-3 shadow-2xl" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+        <h3 class="text-xs font-semibold text-emerald-400 flex items-center gap-2">
+          <i class="fa-solid fa-diagram-project text-sm"></i> Sơ Đồ Đồ Thị Tri Thức Mở Rộng (Knowledge Graph Fullscreen)
         </h3>
-        <button onclick="closeImageModal()" class="text-slate-400 hover:text-white text-base">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
+        <div class="flex items-center gap-3">
+          <span class="text-[11px] text-slate-400">Cuộn chuột để Zoom, kéo thả nút để khám phá</span>
+          <button onclick="closeGraphModal()" class="text-slate-400 hover:text-white text-base">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
       </div>
-      <div class="overflow-auto max-h-[75vh] w-full flex justify-center bg-slate-950 rounded-xl p-2">
-        <img id="imageModalImg" src="" alt="Trang PDF Trích Dẫn" class="max-w-full h-auto rounded shadow-lg">
-      </div>
+      <div id="graphModalCanvas" class="w-full h-full bg-slate-950/90 rounded-xl overflow-hidden border border-slate-800"></div>
     </div>
   </div>
 

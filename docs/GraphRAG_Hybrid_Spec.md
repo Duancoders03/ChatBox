@@ -1,6 +1,6 @@
-# Tài liệu Đặc Tả Kỹ Thuật: Hybrid GraphRAG (Vector Search + Knowledge Graph RAG)
+# Tài liệu Đặc Tả Kỹ Thuật: Multi-File Hybrid GraphRAG (Vector Search + Knowledge Graph RAG)
 
-Tài liệu này hướng dẫn chi tiết quy trình, kiến trúc và phương pháp triển khai hệ thống **Hybrid GraphRAG** bằng cách kết hợp **Vector RAG (Tìm kiếm độ tương đồng)** và **GraphRAG (Đồ thị tri thức Knowledge Graph)** sử dụng Node.js và Google Gemini 3.5 Flash.
+Tài liệu này hướng dẫn chi tiết quy trình, kiến trúc và phương pháp triển khai hệ thống **Multi-File Hybrid GraphRAG** bằng cách kết hợp **Vector RAG (Tìm kiếm độ tương đồng)** và **GraphRAG (Đồ thị tri thức Knowledge Graph In-Memory)** sử dụng Node.js và Google Gemini 3.5 Flash.
 
 ---
 
@@ -8,7 +8,7 @@ Tài liệu này hướng dẫn chi tiết quy trình, kiến trúc và phương
 
 Mô hình **Hybrid GraphRAG** giải quyết triệt để hạn chế của Vector RAG truyền thống bằng cách kết hợp 2 luồng truy vấn song song:
 1. **Vector RAG**: Truy vấn các đoạn văn bản có **độ tương đồng ngữ nghĩa cao** (chuyên trả lời câu hỏi chi tiết, số liệu, tra cứu ngắn).
-2. **Graph RAG**: Truy vấn **mối quan hệ giữa các thực thể** (chuyên trả lời câu hỏi liên quan, kết nối đa chiều, tóm tắt tổng thể).
+2. **Graph RAG**: Truy vấn **mối quan hệ giữa các thực thể** (chuyên trả lời câu hỏi liên quan, kết nối đa chiều, tóm tắt tổng thể trên nhiều tài liệu).
 
 ```text
                                ┌───> [1. Vector Search] ──> Text Chunks ──┐
@@ -18,93 +18,97 @@ Mô hình **Hybrid GraphRAG** giải quyết triệt để hạn chế của Vec
 
 ---
 
-## 2. Quy Trình Vận Hành Chi Tiết (Processing Pipeline)
+## 2. Phân Định Rõ Ràng 2 Pha Gọi AI API (Separation of Concerns)
 
-Hệ thống vận hành theo 2 pha chính:
+Hệ thống được thiết kế để tách biệt 2 lần gọi Gemini API ở 2 Service riêng biệt nhằm tối ưu hóa hiệu năng và tốc độ phản hồi:
 
-### PHA 1: Nạp Dữ Liệu & Xây Dựng Đồ Thị (Indexing & Graph Construction)
+### 📍 PHA 1: Nạp Dữ Liệu & Xây Dựng Đồ Thị (`GraphService` - Chạy 1 lần duy nhất lúc Upload PDF)
+- **Mục đích**: **Rút trích tri thức (Information Extraction)**.
+- **Nhiệm vụ**:
+  1. Đọc từng Chunk văn bản từ danh sách các file PDF tải lên (`Multer` hỗ trợ nhiều file, chuẩn UTF-8).
+  2. Gọi Gemini 3.5 Flash để trích xuất các bộ ba Triplet: `(Subject --Predicate--> Object)`.
+  3. Xây dựng **Mạng lưới Đồ thị tri thức tổng (Knowledge Graph)** và lưu cố định vào bộ nhớ In-Memory `Map`.
+- **Tại sao chạy ở đây?**: Nếu để tới lúc người dùng đặt câu hỏi mới đi trích xuất Đồ thị từ PDF thì sẽ mất 15-30 giây. Làm trước lúc Upload giúp việc hỏi đáp diễn ra gần như tức thì.
 
-1. **Phân tích PDF & Chunking**:
-   - Đọc file PDF và cắt thành các đoạn văn bản (Chunks ~ 800 - 1000 ký tự).
-2. **Tạo Vector Embeddings (Vector Store)**:
-   - Chuyển từng Chunk thành Vector bằng `gemini-embedding-001` và lưu vào Vector Store.
-3. **Trích xuất Thực thể & Mối quan hệ (Entity & Relationship Extraction)**:
-   - Dùng **Gemini 3.5 Flash** phân tích từng Chunk để trích xuất các bộ ba Triplet dạng:
-     `{ Subject (Thực thể A), Predicate (Mối quan hệ), Object (Thực thể B) }`
-   - *Ví dụ*:
-     - `("Nguyễn Văn A", "LÀ_GIÁM_ĐỐC", "Công ty X")`
-     - `("Công ty X", "PHÁT_TRIỂN", "Dự án AI RAG")`
-     - `("Dự án AI RAG", "SỬ_DỤNG", "Node.js")`
-4. **Lưu vào Graph Database (Neo4j / Memgraph)**:
-   - Tạo các **Nodes** đại diện cho Thực thể (`Nguyễn Văn A`, `Công ty X`, `Dự án AI RAG`).
-   - Tạo các **Edges** đại diện cho Mối quan hệ (`LÀ_GIÁM_ĐỐC`, `PHÁT_TRIỂN`, `SỬ_DỤNG`).
-
----
-
-### PHA 2: Truy Vấn Hybrid & Tạo Câu Trả Lời (Hybrid Retrieval & Generation)
-
-1. **Tiếp nhận câu hỏi**: Người dùng nhập câu hỏi (Ví dụ: *"Dự án AI RAG do ai quản lý và sử dụng công nghệ gì?"*).
-2. **Song song thực hiện 2 luồng truy vấn**:
-   - **Luồng 1 (Vector Search)**: Tìm 3 - 4 Chunks văn bản có vector gần nhất với câu hỏi.
-   - **Luồng 2 (Graph Search)**:
-     - Dùng AI nhận diện các thực thể có trong câu hỏi (`Dự án AI RAG`).
-     - Truy vấn Đồ thị (Cypher Query) lấy ra tất cả các Node & Edge liên kết quanh thực thể này trong bán kính 1 - 2 bước (Hop distance).
-3. **Tổng hợp Ngữ cảnh (Prompt Fusion)**:
-   Ghép cả 2 nguồn dữ liệu vào Prompt:
-   ```text
-   Context từ Vector:
-   - [Đoạn 1 trang 5]: "Dự án AI RAG bắt đầu từ tháng 3..."
-   
-   Context từ Đồ thị Tri thức (Graph):
-   - [Nguyễn Văn A] -> (LÀ_GIÁM_ĐỐC) -> [Công ty X]
-   - [Công ty X] -> (PHÁT_TRIỂN) -> [Dự án AI RAG]
-   - [Dự án AI RAG] -> (SỬ_DỤNG) -> [Node.js, Gemini API]
-   
-   Câu hỏi người dùng: Dự án AI RAG do ai quản lý và sử dụng công nghệ gì?
-   ```
-4. **Sinh câu trả lời với Gemini 3.5 Flash**: AI đọc toàn bộ ngữ cảnh lai (Hybrid Context) và tạo câu trả lời hoàn chỉnh, chính xác và có cái nhìn sâu sắc.
+### 📍 PHA 2: Truy Vấn Hybrid & Tạo Câu Trả Lời (`RagService` - Chạy mỗi khi Người dùng Chat)
+- **Mục đích**: **Đọc hiểu & Tạo câu trả lời (Generative Synthesis)**.
+- **Nhiệm vụ**:
+  1. **Vector Path**: Chạy `VectorService.similaritySearch(question)` để lấy 4 Chunks văn bản liên quan nhất.
+  2. **Graph Path**: Chạy `GraphService.searchGraphContext(question)` độc lập để duyệt nút (1-Hop Traversal) và lấy ra các Triplet liên quan đến từ khóa câu hỏi.
+  3. **Hybrid Context Fusion**: Ghép ngữ cảnh Văn bản và Ngữ cảnh Đồ thị thành 1 Prompt duy nhất.
+  4. **Gọi Gemini 3.5 Flash**: LLM tiếp nhận Prompt tổng hợp và sinh câu trả lời tiếng Việt hoàn chỉnh cho người dùng.
 
 ---
 
-## 3. Cấu Trúc Thư Mục Mở Rộng Dự Án (Proposed Directory Structure)
+## 3. Sơ Đồ Quy Trình Tổng Quan (Overview Workflow Diagram)
 
-```text
-demo-rag/
-├── src/
-│   ├── config/
-│   │   ├── env.config.js
-│   │   └── neo4j.config.js          # Kết nối CSDL Đồ thị Neo4j
-│   ├── services/
-│   │   ├── pdf.service.js           # PDF Parsing & Chunking
-│   │   ├── vector.service.js        # Vector Search Service
-│   │   ├── graph.service.js         # Trích xuất Triplet & Truy vấn Neo4j Cypher
-│   │   └── rag_hybrid.service.js    # Tổng hợp Hybrid Prompt & Gọi Gemini LLM
-│   ├── controllers/
-│   │   └── chat.controller.js
-│   └── routes/
-│       └── chat.route.js
-├── docs/
-│   ├── RAG_PDF_Chatbot_Spec.md      # Spec RAG truyền thống
-│   └── GraphRAG_Hybrid_Spec.md      # Spec Hybrid GraphRAG
+```mermaid
+flowchart TD
+    A[📄 Người dùng Upload các file PDF] -->|Pha 1: Indexing| B[🤖 Gemini API Lần 1: Trích xuất Đồ thị Tri thức]
+    B --> C[(💾 Lưu Vector Store & Full Knowledge Graph vào Bộ nhớ)]
+    
+    D[💬 Người dùng đặt câu hỏi Chat] -->|Pha 2: Query| E[🔍 Hybrid Retrieval: Lấy Văn bản Vector + Duyệt Đồ thị Graph]
+    C --> E
+    E --> F[🤖 Gemini API Lần 2: Phân tích Ngữ cảnh lai & Sinh câu trả lời]
+    F --> G[✨ Trả về Kết quả Chat + Nguồn trích dẫn + Đồ thị phóng to]
 ```
 
 ---
 
-## 4. Công Nghệ Đề Xuất Cho GraphRAG
+## 3. Quy Trình Vận Hành Multi-PDF RAG (Multi-Document Indexing)
 
-1. **Graph Database**: **Neo4j** (Hệ quản trị CSDL Đồ thị phổ biến nhất, hỗ trợ Cypher query) hoặc **Memgraph**.
-2. **Graph Library (Node.js)**: `neo4j-driver` hoặc `@langchain/community/graphs/neo4j_graph`.
-3. **Triplet Extractor**: **Gemini 3.5 Flash** (Prompt định dạng JSON để trích xuất Entities/Relationships).
-4. **Graph Visualization UI**: Integration viện `vis-network` hoặc `cytoscape.js` trên giao diện EJS để vẽ mạng lưới đồ thị trực quan cho người dùng xem.
+1. **Hỗ trợ Đa file (Multi-PDF Upload)**:
+   - Người dùng có thể chọn cùng lúc nhiều file PDF.
+   - Xử lý mã hóa tên file chuẩn UTF-8 tiếng Việt: `Buffer.from(file.originalname, 'latin1').toString('utf8')`.
+2. **Vector Store Đa Tài Liệu (`VectorService`)**:
+   - Quản lý danh sách các tài liệu active bằng `activeDocumentsMap`.
+   - Lưu trữ metadata chứa `filename` và `pageNumber` cho từng chunk để trích dẫn chính xác nguồn gốc.
+3. **Mở Rộng Đồ Thị Tri Thức Toàn Màn Hình (Interactive Vis.js Network & Fullscreen Modal)**:
+   - Giao diện chat tích hợp sơ đồ đồ thị tri thức rút gọn bên dưới câu trả lời của AI.
+   - Thêm nút **`⤢ Phóng to`** giúp người dùng mở Modal xem Đồ thị toàn màn hình, tự do kéo thả nút, cuộn chuột Zoom In/Zoom Out để phân tích dữ liệu trực quan.
+
+---
+
+## 4. Cấu Trúc Thư Mục Dự Án (Directory Structure)
+
+```text
+Demo RAG/
+├── docs/                            # Thư mục tài liệu kỹ thuật & Đặc tả
+│   ├── RAG_PDF_Chatbot_Spec.md      # Spec RAG truyền thống
+│   └── GraphRAG_Hybrid_Spec.md      # Spec Multi-File Hybrid GraphRAG
+├── uploads/                         # Thư mục lưu trữ PDF đã upload
+├── public/                          # Static assets (Tailwind, Vis.js Client JS)
+│   └── js/
+│       └── main.js                  # Dynamic Chat UI, Vis.js Network & Fullscreen Modal
+├── views/
+│   └── index.ejs                    # Giao diện chính (EJS + Tailwind CSS)
+├── src/
+│   ├── config/
+│   │   └── env.config.js            # Cấu hình PORT & GEMINI_API_KEY
+│   ├── services/
+│   │   ├── pdf.service.js           # Phân tích PDF & Chunking
+│   │   ├── vector.service.js        # Multi-PDF MemoryVectorStore Management
+│   │   ├── graph.service.js         # Triplet Extraction & Knowledge Graph Traversal
+│   │   └── rag.service.js           # Hybrid Context Fusion & Gemini Generation
+│   ├── controllers/
+│   │   ├── view.controller.js       # Render EJS Home Page với activeDocuments
+│   │   ├── upload.controller.js     # Upload nhiều file PDF, xóa file & phục vụ PDF
+│   │   └── chat.controller.js       # Xử lý RAG Chat Query
+│   └── routes/
+│       ├── view.route.js
+│       ├── upload.route.js
+│       └── chat.route.js
+```
 
 ---
 
 ## 5. Bảng So Sánh Hiệu Năng
 
-| Đặc điểm | Standard Vector RAG | Hybrid GraphRAG |
+| Đặc điểm | Standard Vector RAG | Multi-File Hybrid GraphRAG |
 | :--- | :--- | :--- |
 | **Độ chính xác tra cứu chi tiết** | Cao | Cực cao |
-| **Độ hiểu mối quan hệ liên trang** | Thấp | Cực cao |
-| **Khả năng tóm tắt toàn bộ tài liệu** | Vừa phải | Xuất sắc |
-| **Tốc độ Indexing ban đầu** | Nhanh | Chậm hơn (do cần trích xuất Graph) |
-| **Trực quan hóa dữ liệu** | Chỉ có ảnh xem trước trang | Có cả Đồ thị mạng lưới quan hệ |
+| **Độ hiểu mối quan hệ đa tài liệu** | Thấp | Cực cao (kết nối giữa nhiều PDF) |
+| **Phân định pha gọi API AI** | Chỉ 1 pha khi chat | 2 pha tách biệt (Upload Indexing & Chat Generation) |
+| **Quản lý tên file tiếng Việt** | Có thể lỗi UTF-8 | Chuẩn UTF-8 `latin1 -> utf8` |
+| **Trực quan hóa dữ liệu** | Chỉ hiển thị văn bản | Đồ thị mạng lưới tương tác + Modal Phóng to toàn màn hình |
+
