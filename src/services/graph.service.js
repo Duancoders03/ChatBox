@@ -17,8 +17,7 @@ export class GraphService {
    * @param {Array} docs - Danh sách các Document chunks từ PDF
    */
   static async buildGraphFromDocs(docs) {
-    if (!config.hasApiKey) return;
-    this.clearGraph();
+    if (!config.hasApiKey || !docs || docs.length === 0) return;
     this.isBuilding = true;
 
     console.log(
@@ -110,7 +109,9 @@ ${doc.pageContent.slice(0, 1000)}
     // Tránh trùng lặp edge
     const exists = this.edges.some(
       (e) =>
-        e.source === subId && e.target === objId && e.relationship === cleanPred,
+        e.source === subId &&
+        e.target === objId &&
+        e.relationship === cleanPred,
     );
     if (!exists) {
       this.edges.push({
@@ -123,36 +124,57 @@ ${doc.pageContent.slice(0, 1000)}
   }
 
   /**
-   * Tìm kiếm ngữ cảnh từ Đồ thị (Graph Traversal) dựa trên các từ khóa trong câu hỏi
-   * @param {string} query - Câu hỏi của người dùng
+   * Tìm kiếm ngữ cảnh từ Đồ thị (Graph-Guided Traversal) dựa trên kết quả Vector Search (Strategy 1: Vector-First -> Graph Expansion)
+   * @param {Array<Object>|string} input - Danh sách các Document chunks từ Vector Search (hoặc chuỗi câu hỏi fallback)
    */
-  static searchGraphContext(query) {
+  static searchGraphContext(input) {
     if (this.nodes.size === 0)
       return { textContext: "", graphData: { nodes: [], edges: [] } };
 
-    const lowerQuery = query.toLowerCase();
     const matchedNodeIds = new Set();
 
-    // 1. Tìm các Node có tên xuất hiện trong câu hỏi hoặc liên quan
-    for (const [id, node] of this.nodes.entries()) {
-      if (
-        lowerQuery.includes(id) ||
-        id
-          .split(" ")
-          .some((word) => word.length > 2 && lowerQuery.includes(word))
-      ) {
-        matchedNodeIds.add(id);
+    if (Array.isArray(input) && input.length > 0) {
+      // Strategy 1: Vector-First -> Graph Expansion
+      // 1. Trích xuất toàn bộ text từ các Chunks thu được từ Vector Search
+      const combinedVectorText = input
+        .map((doc) => doc.pageContent || "")
+        .join(" ")
+        .toLowerCase();
+
+      // 2. Tìm các Node trong Graph có xuất hiện trong các Vector Chunks này (Seed Nodes)
+      for (const [id, node] of this.nodes.entries()) {
+        const labelLower = node.label ? node.label.toLowerCase() : id;
+        if (
+          combinedVectorText.includes(id) ||
+          combinedVectorText.includes(labelLower) ||
+          id.split(" ").some((word) => word.length > 2 && combinedVectorText.includes(word))
+        ) {
+          matchedNodeIds.add(id);
+        }
+      }
+    } else if (typeof input === "string") {
+      // Fallback: Tìm theo từ khóa câu hỏi nếu input là string
+      const lowerQuery = input.toLowerCase();
+      for (const [id, node] of this.nodes.entries()) {
+        const labelLower = node.label ? node.label.toLowerCase() : id;
+        if (
+          lowerQuery.includes(id) ||
+          lowerQuery.includes(labelLower) ||
+          id.split(" ").some((word) => word.length > 2 && lowerQuery.includes(word))
+        ) {
+          matchedNodeIds.add(id);
+        }
       }
     }
 
-    // Nếu không khớp từ khóa cụ thể, lấy top 5 nút liên quan đầu tiên trong đồ thị
-    if (matchedNodeIds.size === 0) {
+    // Nếu không khớp node nào từ vector chunks, lấy top 5 nút liên quan đầu tiên trong đồ thị làm fallback
+    if (matchedNodeIds.size === 0 && this.nodes.size > 0) {
       Array.from(this.nodes.keys())
         .slice(0, 5)
         .forEach((id) => matchedNodeIds.add(id));
     }
 
-    // 2. Mở rộng (Traverse 1-Hop) lấy các cạnh và nút lân cận
+    // 3. Mở rộng (Traverse 1-Hop) lấy các cạnh và nút lân cận của Seed Nodes
     const relevantEdges = [];
     const resultNodeIds = new Set(matchedNodeIds);
 
@@ -164,7 +186,7 @@ ${doc.pageContent.slice(0, 1000)}
       }
     });
 
-    // 3. Định dạng Text Context cho Gemini LLM
+    // 4. Định dạng Text Context cho Gemini LLM
     const tripletsText = relevantEdges
       .map(
         (e) =>
@@ -172,7 +194,7 @@ ${doc.pageContent.slice(0, 1000)}
       )
       .join("\n");
 
-    // 4. Định dạng dữ liệu Đồ thị trực quan cho Vis.js Frontend
+    // 5. Định dạng dữ liệu Đồ thị trực quan cho Vis.js Frontend (Vẽ biểu đồ)
     const graphNodes = Array.from(resultNodeIds).map((id) => ({
       id,
       label: this.nodes.get(id)?.label || id,
@@ -186,7 +208,7 @@ ${doc.pageContent.slice(0, 1000)}
 
     return {
       textContext: tripletsText
-        ? `Mạng lưới Đồ thị Tri thức (Knowledge Graph Triplets):\n${tripletsText}`
+        ? `Mạng lưới Đồ thị Tri thức Lân cận (Graph-Guided Triplets):\n${tripletsText}`
         : "",
       graphData: { nodes: graphNodes, edges: graphEdges },
     };

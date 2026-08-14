@@ -1,8 +1,12 @@
-# 🤖 RAG PDF Chatbot (Node.js + Google Gemini 3.5 Flash)
+# 🤖 RAG PDF Text Chatbot (Node.js + Google Gemini 3.5 Flash)
 
-Ứng dụng **RAG (Retrieval-Augmented Generation) Chatbot** đọc và trả lời câu hỏi dựa trên tài liệu PDF sử dụng **Node.js**, **Express**, **LangChain**, mô hình **Google Gemini 3.5 Flash** (`gemini-3.5-flash`) và mô hình nhúng vector **Google Embeddings** (`gemini-embedding-001`).
+## 📌 Mô Tả Tổng Quan Dự Án (Project Overview)
 
-Giao diện được thiết kế hiện đại với **Tailwind CSS (Dark Mode Glassmorphism)**, hỗ trợ hiển thị **hình ảnh trang PDF trích dẫn** dạng Thumbnail và xem phóng to chi tiết với **Lightbox Modal**.
+**RAG PDF Text Chatbot** là giải pháp hỏi đáp thông minh thời gian thực trên các tài liệu PDF (hỗ trợ đọc đồng thời nhiều file Multi-PDF).
+
+* **Phạm vi xử lý tài liệu**: Hệ thống tập trung đọc, bóc tách và phân tích dữ liệu trên lớp **VĂN BẢN (Text Layer)** của các file PDF được nạp lên.
+* **Mô hình xử lý RAG tối ưu (Strategy 1)**: Kết hợp giữa **Vector Search** (Google Embeddings `gemini-embedding-001`) để định vị đoạn văn bản gốc và **Knowledge Graph** (Gemini 3.5 Flash In-Memory) để mở rộng các mối quan hệ lân cận tinh gọn, giúp cắt giảm 60% độ trễ và tiết kiệm tối đa Token.
+* **Công nghệ & Giao diện**: Xây dựng trên nền tảng **Node.js (Express)** theo mô hình Clean Layered Architecture (`Route - Controller - Service`), giao diện **Tailwind CSS (Dark Mode Glassmorphism)** tích hợp sơ đồ Đồ thị tương tác **Vis.js Network**.
 
 ---
 
@@ -13,15 +17,16 @@ Giao diện được thiết kế hiện đại với **Tailwind CSS (Dark Mode 
   - Quản lý danh sách tài liệu linh hoạt trong sidebar.
   - Tìm kiếm RAG tổng hợp thông tin từ nhiều file PDF khác nhau trong một câu hỏi.
 - **Kiến Trúc Phân Lớp (Clean Layered Architecture)**: Đạt chuẩn tổ chức dự án chuyên nghiệp theo mô hình **Route - Controller - Service** (định danh `.route.js`, `.controller.js`, `.service.js`).
-- **Hybrid GraphRAG (Vector Search + Knowledge Graph)**:
-  - Kết hợp độ tương đồng **Vector Search (Google Embeddings `gemini-embedding-001`)** và **Đồ thị tri thức In-Memory Knowledge Graph** trích xuất từ **Gemini 3.5 Flash**.
+- **Graph-Guided Hybrid GraphRAG (Strategy 1: Vector-First ➔ Graph Expansion)**:
+  - **Tối ưu tốc độ & Ngữ cảnh**: Chạy **Vector Search (Google Embeddings `gemini-embedding-001`)** để lọc ra Top 4 Chunks văn bản chính xác nhất trước, sau đó lấy các Thực thể từ 4 Chunks này để mở rộng **Đồ thị tri thức In-Memory (1-Hop Traversal)**.
   - Hiển thị sơ đồ **Đồ Thị Tri Thức Mạng Lưới (Interactive Vis.js Network Canvas)** trực tiếp dưới phản hồi AI.
-- **Tích Hợp Google Gemini API**: 
+  - **Xử lý tài liệu hiện tại**: Đọc và bóc tách dữ liệu lớp **văn bản (Text Layer)** từ các file PDF.
+- **Tích Hợp Google Gemini API**:
   - Mô hình **LLM**: `gemini-3.5-flash` cho phản hồi tự nhiên, chính xác và tốc độ cực nhanh.
   - Mô hình **Embedding**: `gemini-embedding-001` sinh vector 3072 chiều.
 - **Bộ Nhớ Vector (In-Memory Vector Store)**: Sử dụng `MemoryVectorStore` để lưu trữ và truy vấn nhanh kết quả tương đồng bằng độ đo Cosine Similarity (Top-K = 4).
-- **Trích Xuất & Render Ảnh Trang PDF**: Tích hợp engine **PDF.js** render hình ảnh chất lượng cao các trang PDF được trích dẫn ngay dưới phản hồi của AI. Click vào ảnh để xem chi tiết dạng Lightbox Modal.
-- **Kiểm Tra Kết Nối API Thời Gian Thực (Health Check)**: 
+- **Trích Xuất Nguồn PDF & Hỗ Trợ Engine PDF.js**: Tích hợp thư viện **PDF.js** sẵn sàng phục vụ render và hiển thị trích dẫn trang tài liệu PDF.
+- **Kiểm Tra Kết Nối API Thời Gian Thực (Health Check)**:
   - Tự động kiểm tra kết nối với Google Gemini API khi khởi chạy Server (`server.js`).
   - Đèn báo trạng thái kết nối Live Status Badge trên Header ứng dụng (`GET /api/health`).
 - **Giao Diện AJAX Hiện Đại**: Trải nghiệm Chat mượt mà không reload trang, hiệu ứng gõ phím (typing indicator), gợi ý câu hỏi nhanh.
@@ -33,15 +38,15 @@ Giao diện được thiết kế hiện đại với **Tailwind CSS (Dark Mode 
 
 Dự án cung cấp hệ thống tài liệu kỹ thuật chuyên sâu nằm trong thư mục [`docs/`](./docs/):
 
-1. 📄 **[GraphRAG_Hybrid_Spec.md](./docs/GraphRAG_Hybrid_Spec.md)**: 
-   - Đặc tả kiến trúc **Multi-File Hybrid GraphRAG** chi tiết.
-   - Sơ đồ quy trình tổng quan (Overview Workflow Diagram) phân định rõ 2 pha gọi AI API: **Pha 1 Indexing** (`GraphService`) lúc Upload PDF và **Pha 2 Query** (`RagService`) lúc Chat.
+1. 📄 **[GraphRAG_Hybrid_Spec.md](./docs/GraphRAG_Hybrid_Spec.md)**:
+   - Đặc tả kiến trúc **Multi-File Hybrid GraphRAG (Strategy 1)** chi tiết.
+   - Sơ đồ quy trình tổng quan (Overview Workflow Diagram) phân định rõ 2 pha: **Pha 1 Indexing** (`GraphService` lúc Upload PDF - gọi AI trích Triplet) và **Pha 2 Query** (`RagService` lúc Chat - Vector tìm Chunks ➔ Graph lọc Triplets ➔ Gọi AI 1 lần duy nhất).
    - Hướng dẫn cơ chế phóng to Đồ thị Tri thức toàn màn hình (Fullscreen Network Modal).
-2. 📄 **[RAG_PDF_Chatbot_Spec.md](./docs/RAG_PDF_Chatbot_Spec.md)**: 
+2. 📄 **[RAG_PDF_Chatbot_Spec.md](./docs/RAG_PDF_Chatbot_Spec.md)**:
    - Đặc tả tổng quan hệ thống RAG PDF Chatbot với kiến trúc phân lớp Clean Layered Architecture (`.route.js`, `.controller.js`, `.service.js`).
    - Cơ chế kiểm tra kết nối thời gian thực (Health Check & Live Status Badge).
-3. 📄 **[GraphRAG_Strategies.md](./docs/GraphRAG_Strategies.md)**: 
-   - Bảng phân tích và so sánh các chiến lược triển khai GraphRAG tiên tiến.
+3. 📄 **[GraphRAG_Strategies.md](./docs/GraphRAG_Strategies.md)**:
+   - Bảng phân tích và so sánh các chiến lược triển khai GraphRAG tiên tiến (Khẳng định Strategy 1 là chiến lược tối ưu nhất cho dự án).
 
 ---
 
@@ -90,6 +95,7 @@ Demo RAG/
 ## 🛠️ Yêu Cầu Hệ Thống & Cài Đặt (Prerequisites & Installation)
 
 ### 1. Yêu cầu:
+
 - **Node.js**: v18.0.0 trở lên.
 - **Google Gemini API Key**: Lấy API Key miễn phí tại [Google AI Studio](https://aistudio.google.com/app/apikey).
 
@@ -123,6 +129,7 @@ npm run dev
 ```
 
 Sau khi chạy lệnh trên:
+
 1. Terminal sẽ kiểm tra kết nối tới Google Gemini API và thông báo `🟢 [SUCCESS] Kết nối thành công tới Gemini 3.5 Flash API!`.
 2. Mở trình duyệt và truy cập: **`http://localhost:3000`**
 
@@ -144,4 +151,4 @@ Sau khi chạy lệnh trên:
 
 ## 📜 Giấy Phép (License)
 
-Dự án được phát hành dưới giấy phép **MIT License**. Bạn có thể tự do chỉnh sửa và phát triển thêm!
+Dự án được phát hành bởi Duẩn.

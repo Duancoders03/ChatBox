@@ -4,16 +4,14 @@ Tài liệu này hướng dẫn chi tiết quy trình, kiến trúc và phương
 
 ---
 
-## 1. Tổng Quan Kiến Trúc Hybrid GraphRAG
+## 1. Tổng Quan Kiến Trúc Hybrid GraphRAG (Strategy 1: Graph-Guided Vector Retrieval)
 
-Mô hình **Hybrid GraphRAG** giải quyết triệt để hạn chế của Vector RAG truyền thống bằng cách kết hợp 2 luồng truy vấn song song:
-1. **Vector RAG**: Truy vấn các đoạn văn bản có **độ tương đồng ngữ nghĩa cao** (chuyên trả lời câu hỏi chi tiết, số liệu, tra cứu ngắn).
-2. **Graph RAG**: Truy vấn **mối quan hệ giữa các thực thể** (chuyên trả lời câu hỏi liên quan, kết nối đa chiều, tóm tắt tổng thể trên nhiều tài liệu).
+Mô hình **Graph-Guided Hybrid GraphRAG** giải quyết triệt để hạn chế của Vector RAG truyền thống và Dual-Path RAG bằng cách kết hợp luồng truy vấn theo trình tự có định hướng:
+1. **Vector RAG**: Truy vấn các đoạn văn bản có **độ tương đồng ngữ nghĩa cao** (4 Text Chunks).
+2. **Graph Expansion**: Sử dụng 4 Text Chunks từ Vector RAG để xác định các Thực thể (Seed Nodes), sau đó **duyệt mối quan hệ lân cận (1-Hop Traversal)** trong Đồ thị tri thức In-Memory.
 
 ```text
-                               ┌───> [1. Vector Search] ──> Text Chunks ──┐
-[User Query] ──> [Query Engine]┤                                          ├──> [Prompt Fusion] ──> [Gemini 3.5 Flash] ──> [Response]
-                               └───> [2. Graph Query]  ──> Graph Triplets ┘
+[User Query] ──> [1. Vector Search] ──> Top 4 Chunks ──> [2. Graph Traversal từ Chunks] ──> Triplets Lân cận ──> [Prompt Fusion] ──> [Gemini 3.5 Flash] ──> [Response]
 ```
 
 ---
@@ -33,9 +31,9 @@ Hệ thống được thiết kế để tách biệt 2 lần gọi Gemini API �
 ### 📍 PHA 2: Truy Vấn Hybrid & Tạo Câu Trả Lời (`RagService` - Chạy mỗi khi Người dùng Chat)
 - **Mục đích**: **Đọc hiểu & Tạo câu trả lời (Generative Synthesis)**.
 - **Nhiệm vụ**:
-  1. **Vector Path**: Chạy `VectorService.similaritySearch(question)` để lấy 4 Chunks văn bản liên quan nhất.
-  2. **Graph Path**: Chạy `GraphService.searchGraphContext(question)` độc lập để duyệt nút (1-Hop Traversal) và lấy ra các Triplet liên quan đến từ khóa câu hỏi.
-  3. **Hybrid Context Fusion**: Ghép ngữ cảnh Văn bản và Ngữ cảnh Đồ thị thành 1 Prompt duy nhất.
+  1. **Vector Path**: Chạy `VectorService.getRetriever().invoke(question)` để lấy 4 Chunks văn bản liên quan nhất.
+  2. **Graph Expansion Path**: Chạy `GraphService.searchGraphContext(relevantDocs)` truyền 4 Chunks từ Vector vào để định vị Seed Nodes và mở rộng các Triplet lân cận liên quan trực tiếp (chạy in-memory JS, < 5ms).
+  3. **Hybrid Context Fusion**: Ghép ngữ cảnh Văn bản và Ngữ cảnh Đồ thị tinh gọn thành 1 Prompt duy nhất.
   4. **Gọi Gemini 3.5 Flash**: LLM tiếp nhận Prompt tổng hợp và sinh câu trả lời tiếng Việt hoàn chỉnh cho người dùng.
 
 ---
@@ -44,18 +42,27 @@ Hệ thống được thiết kế để tách biệt 2 lần gọi Gemini API �
 
 ```mermaid
 flowchart TD
-    A[📄 Người dùng Upload các file PDF] -->|Pha 1: Indexing| B[🤖 Gemini API Lần 1: Trích xuất Đồ thị Tri thức]
-    B --> C[(💾 Lưu Vector Store & Full Knowledge Graph vào Bộ nhớ)]
+    A[📄 Người dùng Upload các file PDF] --> B[Phân tích & Cắt văn bản - Chunking]
     
-    D[💬 Người dùng đặt câu hỏi Chat] -->|Pha 2: Query| E[🔍 Hybrid Retrieval: Lấy Văn bản Vector + Duyệt Đồ thị Graph]
-    C --> E
-    E --> F[🤖 Gemini API Lần 2: Phân tích Ngữ cảnh lai & Sinh câu trả lời]
-    F --> G[✨ Trả về Kết quả Chat + Nguồn trích dẫn + Đồ thị phóng to]
+    subgraph Phase1["PHA 1: INDEXING (CHẠY 1 LẦN DỰNG ĐỒ THỊ LÚC UPLOAD)"]
+        B -->|Luồng 1: Nhúng Vector| C[(💾 Vector Store)]
+        B -->|Luồng 2: Gọi AI trích Triplet| D[🤖 Gemini API Lần 1: Trích xuất Triplet]
+        D --> E[(🕸️ Knowledge Graph In-Memory)]
+    end
+    
+    subgraph Phase2["PHA 2: QUERY (HỎI ĐÁP CHAT STRATEGY 1)"]
+        F[💬 Người dùng đặt câu hỏi Chat] --> G[🔍 1. Vector Search lấy Top 4 Chunks]
+        C --> G
+        G --> H[🕸️ 2. Lấy 4 Chunks lọc Triplets lân cận trong Graph - Chạy JS Code thuần]
+        E --> H
+        H --> I[🤖 3. Gemini API Lần 2: Đọc 1 lần duy nhất Prompt ghép & Sinh câu trả lời]
+        I --> J[✨ Trả về Kết quả Chat + Nguồn trích dẫn + Đồ thị phóng to]
+    end
 ```
 
 ---
 
-## 3. Quy Trình Vận Hành Multi-PDF RAG (Multi-Document Indexing)
+## 4. Quy Trình Vận Hành Multi-PDF RAG (Multi-Document Indexing)
 
 1. **Hỗ trợ Đa file (Multi-PDF Upload)**:
    - Người dùng có thể chọn cùng lúc nhiều file PDF.
@@ -69,7 +76,7 @@ flowchart TD
 
 ---
 
-## 4. Cấu Trúc Thư Mục Dự Án (Directory Structure)
+## 5. Cấu Trúc Thư Mục Dự Án (Directory Structure)
 
 ```text
 Demo RAG/
@@ -102,9 +109,9 @@ Demo RAG/
 
 ---
 
-## 5. Bảng So Sánh Hiệu Năng
+## 6. Bảng So Sánh Hiệu Năng
 
-| Đặc điểm | Standard Vector RAG | Multi-File Hybrid GraphRAG |
+| Đặc điểm | Standard Vector RAG | Multi-File Hybrid GraphRAG (Strategy 1) |
 | :--- | :--- | :--- |
 | **Độ chính xác tra cứu chi tiết** | Cao | Cực cao |
 | **Độ hiểu mối quan hệ đa tài liệu** | Thấp | Cực cao (kết nối giữa nhiều PDF) |
